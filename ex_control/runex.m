@@ -523,6 +523,7 @@ eyeHistory = nan(params.eyeHistoryBufferSize,3); %3 cols are x, y, time
 eyeHistoryCurrentPos = 1;
 currentBlock = 1;
 currentTaskBlock = 1;
+currentTask = 1;
 pauseFlag = false;
 if repeats > 0 % if repeats > 0 the user passed it in at the command line, otherwise use what the XML file says
     if ~iscell(xmlParams)
@@ -1372,7 +1373,7 @@ fclose all;
 
 %% MULTI-TASK FUNCTIONALITY - KKN 06/2026
     function exRunExperiment_multiTask
-        persistent ordering trialCounter %keep the value of ordering persistent, needed when this moved to subfunction. -ACS 13Sep2013
+        persistent ordering trialCounter nConditionsTotal %keep the value of ordering persistent, needed when this moved to subfunction. -ACS 13Sep2013
         try
             % set the initial background color here
             msgAndWait('bg_color %d %d %d',xmlParams{1}.bgColor);   
@@ -1405,7 +1406,10 @@ fclose all;
 
                 % Block of each task
                 if isequal(xmlParams{1}.taskBlockType, 'block')
-                    for tsk = 1:numel(xmlParams)
+                    if currentTask > numel(xmlParams)
+                        currentTask = 1;
+                    end
+                    for tsk = currentTask:numel(xmlParams)
 
                         msgAndWait('bg_color %d %d %d',xmlParams{tsk}.bgColor);
 
@@ -1421,6 +1425,7 @@ fclose all;
                                     'numBlocksPerRandomization',xmlParams{tsk}.numBlocksPerRandomization,...
                                     'exFileControl',xmlParams{tsk}.exFileControl); %-ACS 23Oct2012
                                 trialCounter = 1;
+                                nConditionsTotal = length(ordering);
                             end
                             if any(ordering<1), ordering = []; break; end %break loop for any ordering less than one (e.g., from EX file control) -ACS 23Oct2012 %changed to ordering<1 rather than <0 -ACS 03Sep2013
 
@@ -1439,9 +1444,9 @@ fclose all;
                                 end
 
                                 if exist('trialResultStrings','var')
-                                    trialData{wins.trialData.trialLine} = [sprintf('Session %i, ',params.sessionNumber),sprintf('Block %i/%i, ',j,xmlParams{tsk}.rpts),sprintf('Within-Task Block %i/%i, ',blk,xmlParams{tsk}.rptsPerTask),sprintf('Trial %i/%i, Condition(s) ',trialCounter,length(ordering)+trialCounter-1) sprintf('%i ',cnd),sprintf('   *Previous Trial Outcome =  %s *',char(trialResultStrings(end)))];
+                                    trialData{wins.trialData.trialLine} = [sprintf('Session %i, ',params.sessionNumber),sprintf('Block %i/%i, ',j,xmlParams{tsk}.rpts),sprintf('Within-Task Block %i/%i, ',blk,xmlParams{tsk}.rptsPerTask),sprintf('Task %i, ',tsk),sprintf('Trial %i/%i, Condition(s) ',trialCounter,nConditionsTotal) sprintf('%i ',cnd),sprintf('   *Previous Trial Outcome =  %s *',char(trialResultStrings(end)))];
                                 else
-                                    trialData{wins.trialData.trialLine} = [sprintf('Session %i, ',params.sessionNumber),sprintf('Block %i/%i, ',j,xmlParams{tsk}.rpts),sprintf('Within-Task Block %i/%i, ',blk,xmlParams{tsk}.rptsPerTask),sprintf('Trial %i/%i, Condition(s) ',trialCounter,length(ordering)+trialCounter-1) sprintf('%i ',cnd)];
+                                    trialData{wins.trialData.trialLine} = [sprintf('Session %i, ',params.sessionNumber),sprintf('Block %i/%i, ',j,xmlParams{tsk}.rpts),sprintf('Within-Task Block %i/%i, ',blk,xmlParams{tsk}.rptsPerTask),sprintf('Task %i, ',tsk),sprintf('Trial %i/%i, Condition(s) ',trialCounter,nConditionsTotal) sprintf('%i ',cnd)];
                                 end
                                 trialData{wins.trialData.promptLine} = runningPrompt;
                                 drawTrialData();
@@ -1627,6 +1632,7 @@ fclose all;
                             end
 
                             if trialMessage == -1
+                                currentTask = tsk;
                                 currentTaskBlock = blk;
                                 currentBlock = j;
                                 pauseFlag = true;
@@ -1639,12 +1645,16 @@ fclose all;
                         if trialMessage == -1
                             break;
                         end
+                        currentTask = currentTask + 1;
                     end
                     if trialMessage == -1
                         break;
                     end
                 else
-                    ordering = cell(1,numel(xmlParams));
+                    if ~pauseFlag
+                        ordering = cell(1,numel(xmlParams));
+                        nConditionsTotal = cell(1,numel(xmlParams));
+                    end
                     for tsk = 1:numel(xmlParams)
                         if ~pauseFlag
                             ordering{tsk} = createOrdering(expt{tsk},...
@@ -1653,6 +1663,7 @@ fclose all;
                                 'numBlocksPerRandomization',xmlParams{tsk}.numBlocksPerRandomization,...
                                 'exFileControl',xmlParams{tsk}.exFileControl); %-ACS 23Oct2012
                             trialCounter = 1;
+                            nConditionsTotal{tsk} = length(ordering{tsk});
                         end
                         if any(ordering{tsk}<1), ordering{tsk} = []; break; end %break loop for any ordering less than one (e.g., from EX file control) -ACS 23Oct2012 %changed to ordering<1 rather than <0 -ACS 03Sep2013
                     end
@@ -1677,9 +1688,9 @@ fclose all;
                         end
 
                         if exist('trialResultStrings','var')
-                            trialData{wins.trialData.trialLine} = [sprintf('Session %i, ',params.sessionNumber),sprintf('Block %i/%i, ',j,xmlParams{tsk}.rpts),sprintf('Trial %i/%i, Condition(s) ',trialCounter,length(ordering{tsk})+trialCounter-1) sprintf('%i ',cnd),sprintf('   *Previous Trial Outcome =  %s *',char(trialResultStrings(end)))];
+                            trialData{wins.trialData.trialLine} = [sprintf('Session %i, ',params.sessionNumber),sprintf('Block %i/%i, ',j,xmlParams{tsk}.rpts),sprintf('Task %i, ',tsk),sprintf('Trial %i/%i, Condition(s) ',trialCounter,nConditionsTotal{tsk}) sprintf('%i ',cnd),sprintf('   *Previous Trial Outcome =  %s *',char(trialResultStrings(end)))];
                         else
-                            trialData{wins.trialData.trialLine} = [sprintf('Session %i, ',params.sessionNumber),sprintf('Block %i/%i, ',j,xmlParams{tsk}.rpts),sprintf('Trial %i/%i, Condition(s) ',trialCounter,length(ordering{tsk})+trialCounter-1) sprintf('%i ',cnd)];
+                            trialData{wins.trialData.trialLine} = [sprintf('Session %i, ',params.sessionNumber),sprintf('Block %i/%i, ',j,xmlParams{tsk}.rpts),sprintf('Task %i, ',tsk),sprintf('Trial %i/%i, Condition(s) ',trialCounter,nConditionsTotal{tsk}) sprintf('%i ',cnd)];
                         end
                         trialData{wins.trialData.promptLine} = runningPrompt;
                         drawTrialData();
@@ -1706,6 +1717,8 @@ fclose all;
                                 val = val(randi(length(val)));
                                 e{e_indx}.(fieldName) = val;
                             end
+                            e{e_indx}.('taskNum')=tsk;
+                            e{e_indx}.('currentBlock')=j;
                         end
                         e = cell2mat(e);
 
@@ -1720,8 +1733,6 @@ fclose all;
                         e = num2cell(e);
                         for I = 1:numel(e)
                             e{I} = exCatstruct(xmlParams{tsk},e{I});
-                            e{I}.('taskNum')=tsk;
-                            e{I}.('currentBlock')=j;
                             e{I}.('currentCnd')=cnd(I);
                             e{I}.trialCounter = trialCounter;
                             e{I}.ordering = ordering{tsk};

@@ -1,0 +1,35 @@
+<!-- RF mapping where each trial's dot flashes are sent to showex in ONE command and played
+     back-to-back on the display's frame clock (like a movie, no movie files).
+     ex file: ex/ex_activeFixation_rfSeq.m, display: stim/stim_rfseq.m.
+     One condition = one dot position. nStimPerFix positions are drawn per trial, block randomized.
+     Timing is in FRAMES (rig is 119.98 Hz, ~8.33 ms per frame). -->
+<stimulus name="dotmapping_seq" repeats="1000" ex="ex_activeFixation_rfSeq" bgColor="0 0 0">
+    <params type="rfseq">
+        <frameCount>1</frameCount>      <!-- frames each flash stays on -->
+        <isiFrames>0</isiFrames>        <!-- blank frames between flashes -->
+        <xpos>-448:128:448</xpos>
+        <ypos>-320:128:320</ypos>
+        <dotrad>64</dotrad>
+        <colorR>255</colorR>
+        <colorG>255</colorG>
+        <colorB>255</colorB>
+
+        <nStimPerFix>11</nStimPerFix>
+        <fixX>0</fixX>
+        <fixY>0</fixY>
+        <fixRad>5</fixRad>
+        <fixColor>[0;0;255]</fixColor>
+        <preStimFix>200</preStimFix>
+        <timeToFix>1000</timeToFix>
+        <saccadeInitiate>500</saccadeInitiate>
+        <saccadeTime>200</saccadeTime>
+        <stayOnTarget>250</stayOnTarget>
+        <saccadeLength>150</saccadeLength>
+        <noFixTimeout>1000</noFixTimeout>
+
+        <InterTrialPause>325</InterTrialPause>
+    </params>
+    <randoms>
+        <saccadeDir>0:45:315</saccadeDir>
+    </randoms>
+</stimulus>
