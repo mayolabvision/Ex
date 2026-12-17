@@ -9,10 +9,11 @@ function result = ex_activeFixation_rfSeq(e)
 %
 % Each element of e is one flash (one condition = one grid position).
 % Conditions/blocks work as in ex_activeFixation (nStimPerFix flashes per
-% trial, block randomized). To show each position several times in one
-% trial, set numBlocksPerRandomization = K and nStimPerFix = K * (number of
-% positions). The flashes are then played as K passes: every position once
-% per pass, each pass shuffled, and never the same position twice in a row.
+% trial, block randomized). If nStimPerFix is bigger than the number of
+% positions runex hands the trial, the ex file adds whole extra passes
+% (nStimPerFix / positions, rounded down). Flashes are played as passes:
+% every position once per pass, each pass shuffled, and never the same
+% position twice in a row.
 %
 % XML REQUIREMENTS (per flash, can vary by condition)
 % xpos, ypos: dot center in pixels relative to screen center (+y is up)
@@ -49,18 +50,31 @@ function result = ex_activeFixation_rfSeq(e)
     frameRate = getFrameRate();
 
     %% build this trial's flash schedule (control side decides everything)
-    nFlash = numel(e);
+    nCnd = numel(e);
     fc = e(1).frameCount;
     if isfield(e(1),'isiFrames'), isi = e(1).isiFrames; else, isi = 0; end
     fc = round(fc); isi = round(isi);
     assert(fc>=1 && isi>=0,'ex_activeFixation_rfSeq: frameCount must be >=1 and isiFrames >=0');
 
-    % Display order: split the trial's conditions into passes where each
-    % position appears at most once per pass, shuffle each pass, and never
-    % show the same position on two consecutive flashes (see
-    % passOrder below). order(k) is the index into e of the k-th flash.
-    [order, passNum] = passOrder([e.currentCnd]);
-    eD = e(order);
+    % Extra passes: runex never hands a trial more conditions than are left
+    % in the block, so with a small grid (or the leftover trial at the end of
+    % a block) the trial can get fewer positions than nStimPerFix. Then we
+    % repeat the positions we got in whole extra passes, up to nStimPerFix.
+    % E.g. 10x10 grid, nStimPerFix 300 -> 3 passes of the 100 positions.
+    nPasses = 1;
+    if isfield(e(1),'nStimPerFix')
+        nPasses = max(1, floor(e(1).nStimPerFix / nCnd));
+    end
+    eAll = repmat(e(:)',1,nPasses);
+    cndIdx = repmat(1:nCnd,1,nPasses); % which element of e each flash came from
+    nFlash = numel(eAll);
+
+    % Display order: split the flashes into passes where each position
+    % appears at most once per pass, shuffle each pass, and never show the
+    % same position on two consecutive flashes (see passOrder below).
+    % order(k) is the index into eAll of the k-th flash.
+    [order, passNum] = passOrder([eAll.currentCnd]);
+    eD = eAll(order);
 
     rf = struct();
     rf.rfX = round([eD.xpos]);
@@ -140,7 +154,7 @@ function result = ex_activeFixation_rfSeq(e)
     msgAndWait(['obj_on ' num2str(objID)]);
     sendCode(codes.STIM_ON);
 
-    result = ones(1,nFlash);
+    result = ones(1,nCnd);
     if ~waitForDisplay(e(1).fixX,e(1).fixY,params.fixWinRad,objID)
         % failed to keep fixation partway through the sequence
         sendCode(codes.BROKE_FIX);
@@ -151,11 +165,12 @@ function result = ex_activeFixation_rfSeq(e)
         nStarted = sum(rf.rfOnsetFrame < framesShown);
         nCompleted = sum(rf.rfOnsetFrame + rf.rfDurFrames <= framesShown);
         sendStruct(struct('rfFramesShown',framesShown,'rfNumShown',nStarted));
-        % flashes that fully played count as done; the rest get retried.
-        % result is indexed like e (runex's order), so map back via order.
+        % A position counts as done only if all of its flashes this trial
+        % fully played; the rest get retried by runex. result is indexed like
+        % e (runex's order), so map back through order and cndIdx.
         notDone = (nCompleted+1):nFlash;
         if isempty(notDone), notDone = nFlash; end % break after the last flash: still record it
-        result(order(notDone)) = codes.BROKE_FIX;
+        result(unique(cndIdx(order(notDone)))) = codes.BROKE_FIX;
         waitForMS(e(1).noFixTimeout);
         return;
     end
