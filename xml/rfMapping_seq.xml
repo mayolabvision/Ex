@@ -1,9 +1,9 @@
-<!-- RF mapping where each trial's dot flashes are sent to showex in ONE command and played
-     back-to-back on the display's frame clock (like a movie, no movie files).
-     ex file: ex/ex_activeFixation_rfSeq.m, display: stim/stim_rfseq.m.
-     One condition = one dot position. nStimPerFix positions are drawn per trial, block randomized.
-     Timing is in FRAMES (rig is 119.98 Hz, ~8.33 ms per frame). -->
 <stimulus name="dotmapping_seq" repeats="1000" ex="ex_activeFixation_rfSeq" bgColor="0 0 0">
+    <!-- RF mapping where each trial's dot flashes are sent to showex in ONE command and played
+         back-to-back on the display's frame clock (like a movie, no movie files).
+         ex file: ex/ex_activeFixation_rfSeq.m, display: stim/stim_rfseq.m.
+         One condition = one dot position. nStimPerFix positions are drawn per trial, block randomized.
+         Timing is in FRAMES (rig is 119.98 Hz, ~8.33 ms per frame). -->
     <params type="rfseq">
         <frameCount>1</frameCount>      <!-- frames each flash stays on -->
         <isiFrames>0</isiFrames>        <!-- blank frames between flashes -->
