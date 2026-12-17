@@ -1,4 +1,4 @@
-<stimulus name="pursuitAndRFmap" repeats="400" ex="ex_PursuitTaskAndRFmap" bgColor="128 128 128">
+<stimulus name="pursuitAndRFmap" repeats="400" ex="ex_PursuitTaskAndRFmap" bgColor="0 0 0">
     <params>
         <crossingTime>110</crossingTime> <!-- This should be specific to the monkey and in the monkeys subject file -->
         <size>5</size> <!-- radius of the pursuit target (px) -->
