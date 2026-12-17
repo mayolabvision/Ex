@@ -1,5 +1,5 @@
 <stimulus name="dotmapping_seq" repeats="1000" ex="ex_activeFixation_rfSeq" bgColor="0 0 0">
-    <!-- RF mapping where each trial's dot flashes are sent to showex in ONE command and played
+    <!-- RF mapping where each trial's dot flashes are sent to showex at the start of each trial and played
          back-to-back on the display's frame clock (like a movie, no movie files).
          ex file: ex/ex_activeFixation_rfSeq.m, display: stim/stim_rfseq.m.
          One condition = one dot position. nStimPerFix positions are drawn per trial, block randomized.

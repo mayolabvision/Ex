@@ -2,13 +2,17 @@ function result = ex_activeFixation_rfSeq(e)
 % ex file: ex_activeFixation_rfSeq
 %
 % Active fixation RF mapping where all of a trial's dot flashes are sent to
-% the display in ONE command and played back-to-back on the display's own
+% the display at the start of the trial (split into as many UDP messages as
+% needed, see stim_rfseqadd.m) and played back-to-back on the display's own
 % frame clock (stim class 'rfseq', see stim/stim_rfseq.m). There is a single
 % STIM_ON / STIM_OFF per trial, so frameCount can be 1.
 %
-% Each element of e is one flash (one condition = one grid position), in
-% the order runex picked them. Conditions/blocks work exactly as in
-% ex_activeFixation (nStimPerFix flashes per trial, block randomized).
+% Each element of e is one flash (one condition = one grid position).
+% Conditions/blocks work as in ex_activeFixation (nStimPerFix flashes per
+% trial, block randomized). To show each position several times in one
+% trial, set numBlocksPerRandomization = K and nStimPerFix = K * (number of
+% positions). The flashes are then played as K passes: every position once
+% per pass, each pass shuffled, and never the same position twice in a row.
 %
 % XML REQUIREMENTS (per flash, can vary by condition)
 % xpos, ypos: dot center in pixels relative to screen center (+y is up)
@@ -23,7 +27,7 @@ function result = ex_activeFixation_rfSeq(e)
 %
 % DATA FILE: right before STIM_ON this sends one struct (sendStruct) with
 % vectors in display order, so flash k is element k of each:
-%   rfX, rfY, rfRad, rfColorR, rfColorG, rfColorB, rfCnd,
+%   rfX, rfY, rfRad, rfColorR, rfColorG, rfColorB, rfCnd, rfPass,
 %   rfOnsetFrame (frames after STIM_ON, 0-based), rfDurFrames,
 %   rfFrameRate (Hz, measured by showex)
 % and after the stimulus ends (or is cut off):
@@ -51,25 +55,43 @@ function result = ex_activeFixation_rfSeq(e)
     fc = round(fc); isi = round(isi);
     assert(fc>=1 && isi>=0,'ex_activeFixation_rfSeq: frameCount must be >=1 and isiFrames >=0');
 
+    % Display order: split the trial's conditions into passes where each
+    % position appears at most once per pass, shuffle each pass, and never
+    % show the same position on two consecutive flashes (see
+    % passOrder below). order(k) is the index into e of the k-th flash.
+    [order, passNum] = passOrder([e.currentCnd]);
+    eD = e(order);
+
     rf = struct();
-    rf.rfX = round([e.xpos]);
-    rf.rfY = round([e.ypos]);
-    rf.rfRad = round([e.dotrad]);
-    rf.rfColorR = round([e.colorR]);
-    rf.rfColorG = round([e.colorG]);
-    rf.rfColorB = round([e.colorB]);
-    rf.rfCnd = [e.currentCnd];
+    rf.rfX = round([eD.xpos]);
+    rf.rfY = round([eD.ypos]);
+    rf.rfRad = round([eD.dotrad]);
+    rf.rfColorR = round([eD.colorR]);
+    rf.rfColorG = round([eD.colorG]);
+    rf.rfColorB = round([eD.colorB]);
+    rf.rfCnd = [eD.currentCnd];
+    rf.rfPass = passNum;
     rf.rfOnsetFrame = (0:nFlash-1)*(fc+isi);
     rf.rfDurFrames = fc*ones(1,nFlash);
     rf.rfFrameRate = frameRate;
     totalFrames = nFlash*fc + (nFlash-1)*isi;
 
+    % The list is split into several messages because a matlabUDP2 message
+    % holds at most 2000 bytes (MAX_NUM_BYTES): the first goes with the
+    % 'rfseq' header, the rest are appended with 'rfseqadd'.
     perFlash = [rf.rfX; rf.rfY; rf.rfRad; rf.rfColorR; rf.rfColorG; rf.rfColorB];
-    setStr = sprintf('set %i rfseq %i %i %i %s',objID,fc,isi,nFlash,sprintf('%i ',perFlash(:)));
-    setStr = deblank(setStr);
-    % matlabUDP2 messages are limited to 2000 bytes (MAX_NUM_BYTES)
-    assert(numel(setStr) < 1990, ...
-        'ex_activeFixation_rfSeq: set command is %i chars (limit ~1990). Lower nStimPerFix.',numel(setStr));
+    maxChars = 1900;
+    setMsgs = {};
+    cur = sprintf('set %i rfseq %i %i %i',objID,fc,isi,nFlash);
+    for k = 1:nFlash
+        entry = sprintf(' %i',perFlash(:,k));
+        if numel(cur) + numel(entry) > maxChars
+            setMsgs{end+1} = cur; %#ok<AGROW>
+            cur = sprintf('set %i rfseqadd',objID);
+        end
+        cur = [cur entry]; %#ok<AGROW>
+    end
+    setMsgs{end+1} = cur;
 
     %% fixation
     if isfield(e(1),'isi')
@@ -94,7 +116,9 @@ function result = ex_activeFixation_rfSeq(e)
     end
 
     % send the sequence to the display now so it is ready during preStimFix
-    msg(setStr);
+    for mx = 1:numel(setMsgs)
+        msg(setMsgs{mx});
+    end
 
     if ~waitForMS(e(1).preStimFix,e(1).fixX,e(1).fixY,params.fixWinRad)
         % broke fixation before the sequence started
@@ -106,7 +130,12 @@ function result = ex_activeFixation_rfSeq(e)
         return;
     end
 
-    %% play the whole sequence: one STIM_ON, one STIM_OFF
+    %% make sure showex got the whole list, then play it: one STIM_ON, one STIM_OFF
+    nReceived = queryObjField(objID,'nReceived');
+    if nReceived ~= nFlash
+        error('ex_activeFixation_rfSeq:incompleteList', ...
+            'showex received %g of %i flashes for this trial',nReceived,nFlash);
+    end
     sendStruct(rf);
     msgAndWait(['obj_on ' num2str(objID)]);
     sendCode(codes.STIM_ON);
@@ -118,13 +147,15 @@ function result = ex_activeFixation_rfSeq(e)
         msgAndWait('all_off');
         sendCode(codes.STIM_OFF);
         sendCode(codes.FIX_OFF);
-        framesShown = queryFramesShown(objID);
+        framesShown = queryObjField(objID,'framesDrawn');
         nStarted = sum(rf.rfOnsetFrame < framesShown);
         nCompleted = sum(rf.rfOnsetFrame + rf.rfDurFrames <= framesShown);
         sendStruct(struct('rfFramesShown',framesShown,'rfNumShown',nStarted));
-        % flashes that fully played count as done; the rest get retried
-        firstBad = min(nCompleted+1,nFlash);
-        result(firstBad:end) = codes.BROKE_FIX;
+        % flashes that fully played count as done; the rest get retried.
+        % result is indexed like e (runex's order), so map back via order.
+        notDone = (nCompleted+1):nFlash;
+        if isempty(notDone), notDone = nFlash; end % break after the last flash: still record it
+        result(order(notDone)) = codes.BROKE_FIX;
         waitForMS(e(1).noFixTimeout);
         return;
     end
@@ -225,17 +256,70 @@ function frameRate = getFrameRate()
     frameRate = fr;
 end
 
-function n = queryFramesShown(objID)
-% ask showex how many frames of the sequence it drew. showex evaluates the
-% string and sends back s1 as its return receipt ('rfshown <n>').
-    msg(['eval_str s1=[''rfshown '' num2str(objects{' num2str(objID) '}.framesDrawn)];']);
+function v = queryObjField(objID, field)
+% ask showex for a numeric field of one of its objects. showex evaluates the
+% string and sends back s1 as its return receipt ('rfquery <value>').
+    msg(['eval_str s1=[''rfquery '' num2str(objects{' num2str(objID) '}.' field ')];']);
     start = tic;
-    n = NaN;
+    v = NaN;
     while toc(start) < 1
         [t, rest] = strtok(waitFor(1));
-        if strcmp(t,'rfshown')
-            n = str2double(rest);
+        if strcmp(t,'rfquery')
+            v = str2double(rest);
             break;
+        end
+    end
+end
+
+function [order, passNum] = passOrder(cnd)
+% Split flashes into passes (each condition at most once per pass), shuffle
+% each pass, and avoid the same condition on two consecutive flashes.
+%   cnd     : condition number of each flash, in runex's order
+%   order   : display order, as indices into cnd
+%   passNum : pass number of each displayed flash
+    n = numel(cnd);
+    occ = zeros(1,n);               % occurrence number of each flash's condition
+    [u,~,ic] = unique(cnd);
+    seen = zeros(1,numel(u));
+    for i = 1:n
+        seen(ic(i)) = seen(ic(i)) + 1;
+        occ(i) = seen(ic(i));
+    end
+    order = zeros(1,0); passNum = zeros(1,0);
+    for p = 1:max(occ)
+        idx = find(occ == p);
+        idx = idx(randperm(numel(idx)));
+        % don't start this pass with the condition that ended the last one
+        if ~isempty(order) && numel(idx) > 1 && cnd(idx(1)) == cnd(order(end))
+            sw = randi(numel(idx)-1) + 1;
+            idx([1 sw]) = idx([sw 1]);
+        end
+        order = [order idx]; %#ok<AGROW>
+        passNum = [passNum p*ones(1,numel(idx))]; %#ok<AGROW>
+    end
+    % A leftover pass of one flash can still repeat the flash before it
+    % (only when nStimPerFix is not a multiple of the number of positions).
+    % Move any such flash to a random spot where both neighbors differ.
+    k = 2;
+    while k <= numel(order)
+        if cnd(order(k)) == cnd(order(k-1))
+            c = cnd(order(k));
+            o = order(k); pn = passNum(k);
+            order(k) = []; passNum(k) = [];
+            dc = cnd(order);
+            % slot j means insert before position j (j = numel+1 is the end)
+            okSlot = false(1,numel(order)+1);
+            for j = 1:numel(order)+1
+                okSlot(j) = (j == 1 || dc(j-1) ~= c) && (j > numel(order) || dc(j) ~= c);
+            end
+            slots = find(okSlot);
+            if isempty(slots), order = [order(1:k-1) o order(k:end)]; passNum = [passNum(1:k-1) pn passNum(k:end)]; k = k+1; continue; end
+            j = slots(randi(numel(slots)));
+            order = [order(1:j-1) o order(j:end)];
+            passNum = [passNum(1:j-1) pn passNum(j:end)];
+            k = 2; % rescan
+        else
+            k = k+1;
         end
     end
 end

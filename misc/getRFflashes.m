@@ -17,7 +17,7 @@ function T = getRFflashes(trialParams, stimOnTime, frameTimes)
 %                 instead of the nominal frame rate.
 %
 %   T has columns: flash, cnd, x, y, rad, R, G, B, onsetFrame, durFrames,
-%   onset, offset, complete. Only flashes that started are included;
+%   onset, offset, complete (and pass, if logged). Only flashes that started are included;
 %   'complete' is false for a flash cut off by a fixation break.
 %   x/y are pixels from screen center, +y up (same as the XML).
 %
@@ -64,6 +64,9 @@ T = table((1:n)', g('rfCnd')', x(:), y(:), g('rfRad')', ...
     onset, offset, complete, ...
     'VariableNames',{'flash','cnd','x','y','rad','R','G','B', ...
     'onsetFrame','durFrames','onset','offset','complete'});
+if isfield(trialParams,'rfPass')
+    T.pass = g('rfPass')'; % which pass through the grid each flash was in
+end
 T = T(started,:);
 end
 
