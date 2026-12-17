@@ -26,14 +26,18 @@ function result = ex_activeFixation_rfSeq(e)
 % saccadeInitiate (0 = no saccade), saccadeDir, saccadeLength,
 % saccadeTime, stayOnTarget, InterTrialPause, fixJuice (optional)
 %
-% DATA FILE: right before STIM_ON this sends one struct (sendStruct) with
-% vectors in display order, so flash k is element k of each:
-%   rfX, rfY, rfRad, rfColorR, rfColorG, rfColorB, rfCnd, rfPass,
-%   rfOnsetFrame (frames after STIM_ON, 0-based), rfDurFrames,
-%   rfFrameRate (Hz, measured by showex)
-% and after the stimulus ends (or is cut off):
-%   rfFramesShown (frames actually drawn), rfNumShown (flashes that started)
-% Flash k onset ~= time(STIM_ON) + rfOnsetFrame(k)/rfFrameRate. The
+% DATA FILE: same as other tasks - runex sends each condition's code and
+% parameters (xpos, ypos, ...) before the trial, in a random order, and with
+% one pass per trial the dots are shown in exactly that order. The ex file
+% only adds one tiny struct at the end of the trial:
+%   rfFramesShown  frames that actually played (less than the full
+%                  sequence if he broke fixation)
+%   rfFrameRate    refresh rate measured by showex (Hz)
+%   rfCnd          ONLY if the trial had extra passes: condition number of
+%                  each flash in display order
+% frameCount and isiFrames are in the session parameters. Flash k starts
+% (k-1)*(frameCount+isiFrames) frames after STIM_ON, so
+% onset ~= time(STIM_ON) + that / rfFrameRate. The
 % photodiode (tied to obj 2) goes white on frame 0 and then toggles every
 % frame, so the diode trace gives frame-exact times. See getRFflashes.m.
 %
@@ -150,7 +154,6 @@ function result = ex_activeFixation_rfSeq(e)
         error('ex_activeFixation_rfSeq:incompleteList', ...
             'showex received %g of %i flashes for this trial',nReceived,nFlash);
     end
-    sendStruct(rf);
     msgAndWait(['obj_on ' num2str(objID)]);
     sendCode(codes.STIM_ON);
 
@@ -164,7 +167,7 @@ function result = ex_activeFixation_rfSeq(e)
         framesShown = queryObjField(objID,'framesDrawn');
         nStarted = sum(rf.rfOnsetFrame < framesShown);
         nCompleted = sum(rf.rfOnsetFrame + rf.rfDurFrames <= framesShown);
-        sendStruct(struct('rfFramesShown',framesShown,'rfNumShown',nStarted));
+        sendStruct(rfLogStruct(rf,fc,isi,framesShown,nStarted));
         % A position counts as done only if all of its flashes this trial
         % fully played; the rest get retried by runex. result is indexed like
         % e (runex's order), so map back through order and cndIdx.
@@ -175,7 +178,10 @@ function result = ex_activeFixation_rfSeq(e)
         return;
     end
     sendCode(codes.STIM_OFF);
-    sendStruct(struct('rfFramesShown',totalFrames,'rfNumShown',nFlash));
+    % log the sequence when this function exits (after reward or any later
+    % failure), not now, so the saccade/reward isn't delayed
+    rfLog = rfLogStruct(rf,fc,isi,totalFrames,nFlash);
+    logOnExit = onCleanup(@() sendStruct(rfLog)); %#ok<NASGU>
 
     %% optional saccade to a target (same as ex_activeFixation)
     theta = deg2rad(e(end).saccadeDir);
@@ -293,6 +299,12 @@ function [order, passNum] = passOrder(cnd)
 %   order   : display order, as indices into cnd
 %   passNum : pass number of each displayed flash
     n = numel(cnd);
+    if numel(unique(cnd)) == n
+        % one pass: play in runex's order (already random), so the
+        % condition codes runex sends each trial ARE the display order
+        order = 1:n; passNum = ones(1,n);
+        return;
+    end
     occ = zeros(1,n);               % occurrence number of each flash's condition
     [u,~,ic] = unique(cnd);
     seen = zeros(1,numel(u));
@@ -336,5 +348,20 @@ function [order, passNum] = passOrder(cnd)
         else
             k = k+1;
         end
+    end
+end
+
+function out = rfLogStruct(rf, fc, isi, framesShown, nStarted) %#ok<INUSD>
+% Keep the per-trial log tiny, like every other task: the positions are
+% already in the data file from runex's usual per-condition codes, and
+% frameCount/isiFrames are in the session parameters. Only add how many
+% frames actually played and the measured frame rate. The flash order is
+% only sent when the trial had extra passes (then it differs from runex's
+% condition order).
+    out = struct();
+    out.rfFramesShown = framesShown;
+    out.rfFrameRate = round(rf.rfFrameRate*1000)/1000;
+    if any(rf.rfPass > 1)
+        out.rfCnd = strtrim(sprintf('%d ', rf.rfCnd));
     end
 end
